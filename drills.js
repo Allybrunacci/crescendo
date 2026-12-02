@@ -85,6 +85,7 @@ function runDrill(host, spec, onDone) {
     sh.foot.innerHTML = `<button type="button" class="btn ghost" data-dr="again">${icon('redo')} Again</button>${spec.doneLabel !== false ? `<button type="button" class="btn primary" data-dr="done">${spec.doneLabel || 'Done'}</button>` : ''}`;
     if (pct >= 90) confetti(14);
     if (spec.skill) skillResult(spec.skill, score);
+    if (typeof gainXp === 'function') gainXp(Math.min(XP_RULES.drillMax, res.right));
     save();
     if (onDone) onDone({ right: res.right, total: res.total, score, secs, final: false });
   }

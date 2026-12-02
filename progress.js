@@ -70,12 +70,17 @@ VIEWS.progress = {
     const th = Object.entries(S.stats).filter(([k]) => /^(tm|ss|cs|kf|rn|rhh|bm|iq|quiz):/.test(k));
     const thAcc = th.length ? Math.round((sum(th.map(([, v]) => v[1])) / Math.max(1, sum(th.map(([, v]) => v[0])))) * 100) : null;
     const nStudies = typeof studiesDone === 'function' ? studiesDone() : 0, allStudies = typeof STUDIES !== 'undefined' ? STUDIES.length : 0;
+    const wk = weekStreak(), L = levelInfo(), fy = festiveYear(), fs = festiveStars(fy);
+    const learned = SONGS.filter(s => { const n = Object.keys(teachOf(s.id).done).length; return n && n >= teachSteps(s).length; }).length;
     return `<section class="page-head"><h1>Progress</h1><p class="muted">Practising since ${fmtDay(S.created)}</p></section>
       <div class="stat-grid">
-        <div class="card stat"><span>${icon('flame')}</span><b>${st.cur}</b><small>day streak · best ${st.best}</small></div>
+        <button type="button" class="card stat" data-act="streaks"><span>${icon('flame')}</span><b>${st.cur}</b><small>day streak · ${plural(wk.cur, 'week')} running</small></button>
         <div class="card stat"><span>${icon('clock')}</span><b>${fmtMins(tm)}</b><small>practised in total</small></div>
         <div class="card stat"><span>${icon('book')}</span><b>${lessons}<i>/${LESSONS.length}</i></b><small>lessons done</small></div>
         <div class="card stat"><span>${icon('star')}</span><b>${mastered}<i>/${SONGS.length}</i></b><small>songs mastered</small></div></div>
+      <button type="button" class="card lvl-card" data-act="level"><div class="row-head"><h3>${icon('bolt')} Level ${L.n}</h3><span class="small muted">${L.xp} XP</span></div>
+        <div class="bar big"><i style="width:${Math.round(L.pct * 100)}%"></i></div><p class="small muted">${L.need - L.into} XP to level ${L.n + 1} · ${plural(wk.freezes, 'streak freeze')} · ${plural(learned, 'song')} learned step by step</p></button>
+      ${fs || festiveOn() ? `<a class="card festive" href="#/challenge"><span class="fe-ico">${icon('gift')}</span><div><p class="eyebrow">Festive Challenge ${fy}</p><h3>${fs} of ${FESTIVE.songs.length * 3} stars</h3></div>${icon('chev-r')}</a>` : ''}
       <section class="card"><h3>Practice calendar</h3>${heatmap()}</section>
       <section class="card"><h3>Weekly time</h3>${weeksChart()}</section>
       <section class="card"><h3>Reading</h3><p class="small muted">Each note coloured by how often you name it correctly${rdAcc !== null ? ` (${rdAcc}% overall)` : ''}. <span class="lg good">●</span> 90%+ <span class="lg okay">●</span> 70%+ <span class="lg weak">●</span> needs work</p><div class="reading-map"></div></section>
@@ -87,4 +92,8 @@ VIEWS.progress = {
       ${notes.length ? `<section class="card"><h3>Practice journal</h3>${notes.map(([d, l]) => `<div class="jr"><b>${fmtDay(d)}</b> ${['', '😣', '🙂', '🤩'][l.feel] || ''} <span class="muted small">${fmtMins(l.mins)}</span>${l.note ? `<p>${esc(l.note)}</p>` : ''}</div>`).join('')}</section>` : ''}`;
   },
   after(view) { readingMap($('.reading-map', view)); return null; },
+  act: {
+    streaks() { openStreaks(); },
+    level() { openLevel(); },
+  },
 };

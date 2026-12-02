@@ -59,8 +59,8 @@ const THEORY_DRILLS = {
 const theoryDrillPool = () => Object.keys(THEORY_DRILLS).filter(k => THEORY_DRILLS[k].ok());
 
 /* ---------- the away plan ---------- */
-function awayCandidates(d, M) {
-  const r = rng(`away:${d}`), day = daysBetween(S.created, d), out = [];
+function awayCandidates(d, M, seed) {
+  const r = rng(seed || `away:${d}`), day = daysBetween(S.created, d), out = [];
   const add = (k, w, min, max, pri, ref) => out.push({ k, w, min, max, pri: pri + (r() - 0.5) * 0.4, ref });
   const ns = nextStudy();
   if (ns) {
@@ -172,6 +172,7 @@ function runStudy(host, id, opts = {}) {
     const first = !studyDone(id), old = S.theory[id] || {};
     const lvl = Math.min(6, (old.lvl || 0) + 1);
     S.theory[id] = { done: old.done || today(), at: 0, n: (old.n || 0) + 1, lvl, due: addDays(today(), REVIEW_DAYS[lvl]) };
+    if (first) gainXp(XP_RULES.study);
     checkBadges();
     save();
     const nx = nextStudy();

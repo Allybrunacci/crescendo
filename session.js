@@ -34,8 +34,15 @@ function runBlock(host, b, ctx) {
     const sp = S.songs[s.id] || {};
     host.innerHTML = `<div class="block-intro"><h2>${esc(s.title)}</h2><p class="muted">${esc(s.by)}${sp.stars ? ` · ${'★'.repeat(sp.stars)}${'☆'.repeat(3 - sp.stars)}` : ''}</p><p class="small">${esc(s.about)}</p></div><div class="player-host"></div>`;
     const tempo = Math.round(s.tempo * (sp.best >= 95 ? 1 : sp.best ? Math.max(0.6, sp.best / 100 + 0.05) : 0.75));
-    const pl = createPlayer($('.player-host', host), pieceOf(s), { level: s.level, tempo, hands: s.lh && !hasSkill('together') ? 'R' : undefined,
-      onFinish: res => { recordSong(s.id, res); done({ score: res.acc }); }, onRate: n => { const x = S.songs[s.id]; x.stars = Math.max(x.stars, n); save(); } });
+    const pl = createPlayer($('.player-host', host), pieceOf(s), { level: s.level, tempo, baseTempo: s.tempo, hands: s.lh && !hasSkill('together') ? 'R' : undefined,
+      onFinish: res => { recordSong(s.id, res); done({ score: res.acc }); },
+      onRate: (n, last) => {
+        if (!last || last.acc !== null || last.part || last.chords) return;
+        const x = songRec(s.id), before = x.stars;
+        x.stars = Math.max(x.stars, n);
+        onSongPlayed(s.id, { ...last, stars: n }, x.stars - before, true);
+        save();
+      } });
     return () => pl.destroy();
   }
   if (b.k === 'warmup') {
@@ -54,7 +61,7 @@ function runBlock(host, b, ctx) {
     if (b.ref) {
       const prog = PROGRESSIONS.find(p => p.id === b.ref);
       host.innerHTML = `<div class="block-intro"><h2>${esc(prog.nick)}</h2><p class="muted">${esc(prog.name)} in ${keyName(prog.key)}</p><p class="small">${esc(prog.about)} Play it a few times, then try it from memory.</p></div><div class="player-host"></div>`;
-      const pl = createPlayer($('.player-host', host), progPiece(prog.id, null, 'pulse'), { tempo: 72, level: 5, labels: false, onFinish: res => { const k = Object.keys(SKILLS).find(x => SKILLS[x].prog === prog.id); if (k && res.acc !== null) skillResult(k, res.acc); done({ score: res.acc }); } });
+      const pl = createPlayer($('.player-host', host), progPiece(prog.id, null, 'pulse'), { tempo: 72, level: 5, labels: false, chords: false, onFinish: res => { const k = Object.keys(SKILLS).find(x => SKILLS[x].prog === prog.id); if (k && res.acc !== null) skillResult(k, res.acc); done({ score: res.acc }); } });
       return () => pl.destroy();
     }
     const sk = skillIds('chords');
@@ -115,19 +122,24 @@ function freePlay(host) {
 }
 
 /* ---------- the session screen ---------- */
+// The same screen runs today's plan (#/session) and the 5-minute workout (#/workout).
+const isWorkout = () => UI.cur === 'workout';
+const sessPlan = () => (isWorkout() ? workoutFor(today()) : planFor(today()));
+const sessBase = () => (isWorkout() ? '#/workout' : '#/session');
 // The session's main button. During a lesson that isn't finished it's a quieter "Skip lesson", so it isn't mistaken
 // for the lesson's own Next.
 function nextBtn(p, i) {
   const b = p.blocks[i], last = i === p.blocks.length - 1;
   if (b.k === 'lesson' && !p.done[b.id] && !lessonDone(b.ref)) return `<button type="button" class="btn ghost grow" data-act="next">Skip lesson ${icon('chev-r')}</button>`;
   if (b.k === 'study' && !p.done[b.id]) return `<button type="button" class="btn ghost grow" data-act="next">Skip study ${icon('chev-r')}</button>`;
-  return `<button type="button" class="btn primary grow" data-act="next">${last ? `${icon('check')} Finish session` : `Done · next ${icon('chev-r')}`}</button>`;
+  return `<button type="button" class="btn primary grow" data-act="next">${last ? `${icon('check')} ${p.wk ? 'Finish workout' : 'Finish session'}` : `Done · next ${icon('chev-r')}`}</button>`;
 }
 VIEWS.session = {
   title: 'Practice',
   stage: () => true,
   render(param) {
-    const p = planFor(today());
+    const p = sessPlan();
+    if (!p) return `<div class="session"><div class="card empty">${mascot('think')}<p>Finish a couple of lessons first, then there’s something to practise.</p><a class="btn primary" href="#/today">Back to Today</a></div></div>`;
     if (param === 'end' || !p.blocks.length) return sessionSummary(p);
     const i = clamp(+param || 0, 0, p.blocks.length - 1), b = p.blocks[i], tt = blockTitle(b);
     return `<div class="session">
@@ -140,9 +152,10 @@ VIEWS.session = {
         ${nextBtn(p, i)}</footer></div>`;
   },
   after(view, param) {
-    const p = planFor(today());
+    const p = sessPlan();
+    if (!p) return null;
     if (param === 'end' || !p.blocks.length) {
-      const lg = S.log[today()] || (S.log[today()] = { mins: 0, parts: {}, sessions: 0, feel: 0, note: '' });
+      const lg = S.log[today()] || (S.log[today()] = { mins: 0, parts: {}, sessions: 0, feel: 0, note: '', xp: 0 });
       $$('[data-feel]', view).forEach(b => b.onclick = () => { lg.feel = +b.dataset.feel; save(); $$('[data-feel]', view).forEach(x => x.classList.toggle('on', x === b)); });
       const n = $('#sess-note', view);
       if (n) n.oninput = () => { lg.note = n.value.slice(0, 500); clearTimeout(n._t); n._t = setTimeout(save, 400); };
@@ -177,31 +190,35 @@ VIEWS.session = {
   },
   act: {
     exit() { go('#/today'); },
-    prev() { const i = +UI.param || 0; if (i > 0) go(`#/session/${i - 1}`); },
+    prev() { const i = +UI.param || 0; if (i > 0) go(`${sessBase()}/${i - 1}`); },
     next() {
-      const p = planFor(today()), i = clamp(+UI.param || 0, 0, p.blocks.length - 1);
+      const p = sessPlan(), i = clamp(+UI.param || 0, 0, p.blocks.length - 1);
       if (VIEWS.session._mark) VIEWS.session._mark();
       save();
       const nextI = p.blocks.findIndex((b, j) => j > i && !p.done[b.id]);
-      if (nextI >= 0) go(`#/session/${nextI}`);
+      if (nextI >= 0) go(`${sessBase()}/${nextI}`);
       else {
-        const lg = S.log[today()] || (S.log[today()] = { mins: 0, parts: {}, sessions: 0, feel: 0, note: '' });
-        lg.sessions++;
+        const lg = S.log[today()] || (S.log[today()] = { mins: 0, parts: {}, sessions: 0, feel: 0, note: '', xp: 0 });
+        // XP once a day each for finishing today's plan and for a workout.
+        if (p.wk) { award('workout1'); if (!(lg.xp & 2)) { lg.xp |= 2; gainXp(XP_RULES.workout); } }
+        else { lg.sessions++; if (!(lg.xp & 1)) { lg.xp |= 1; gainXp(XP_RULES.plan); } }
         if (p.away) award('away1');
         checkBadges();
         save();
-        go('#/session/end');
+        go(`${sessBase()}/end`);
       }
     },
   },
 };
+VIEWS.workout = { ...VIEWS.session, title: '5-minute workout' };
 function sessionSummary(p) {
   const t = today(), lg = S.log[t] || { mins: 0, feel: 0, note: '' }, st = streakInfo();
   const doneN = p.blocks.filter(b => p.done[b.id]).length;
   setTimeout(() => confetti(36), 300);
   return `<div class="summary">
-    <div class="sum-top"><div class="mascot-done">${mascot('cheer')}</div><h1>${p.away ? 'Away session complete' : 'Session complete'}</h1><p class="lead">${fmtMins(lg.mins)} today · ${doneN} of ${p.blocks.length} activities</p></div>
+    <div class="sum-top"><div class="mascot-done">${mascot('cheer')}</div><h1>${p.wk ? 'Workout complete' : p.away ? 'Away session complete' : 'Session complete'}</h1><p class="lead">${fmtMins(lg.mins)} today · ${doneN} of ${p.blocks.length} activities</p></div>
     <div class="sum-stats"><div><b>${st.cur}</b><small>day streak</small></div><div><b>${fmtMins(totalMins())}</b><small>all time</small></div>${p.away ? `<div><b>${studiesDone()}</b><small>theory studies</small></div>` : `<div><b>${LESSONS.filter(l => lessonDone(l.id)).length}</b><small>lessons done</small></div>`}</div>
+    <p class="sum-xp small">${icon('bolt')} Level ${levelInfo().n} · ${S.xp} XP</p>
     <div class="card"><h3>How did it feel?</h3><div class="feel">${[[1, '😣', 'Tough'], [2, '🙂', 'Good'], [3, '🤩', 'Great']].map(([n, e, l]) => `<button type="button" class="chip${lg.feel === n ? ' on' : ''}" data-feel="${n}"><span>${e}</span> ${l}</button>`).join('')}</div>
       <label class="field"><span>Practice note <small class="muted">(optional)</small></span><textarea id="sess-note" rows="2" maxlength="500" placeholder="What went well? What to work on next time?">${esc(lg.note || '')}</textarea></label></div>
     <div class="btn-row"><a class="btn primary" href="#/today">${icon('home')} Back to Today</a></div></div>`;

@@ -207,4 +207,12 @@ const BADGES = [
   { id: 'away1', e: '✏️', name: 'Practise anywhere', about: 'Finish a practice session away from the piano.' },
   { id: 'theory5', e: '🧠', name: 'Theory explorer', about: 'Complete five theory studies.' },
   { id: 'theory20', e: '📚', name: 'Theory scholar', about: 'Complete twenty theory studies.' },
+  // 1.3
+  { id: 'learned1', e: '🧩', name: 'Step by step', about: 'Learn a whole song step by step.' },
+  { id: 'workout1', e: '💪', name: 'Quick workout', about: 'Finish a 5-minute workout.' },
+  { id: 'weeks5', e: '📅', name: 'Five weeks running', about: 'Practise five weeks in a row.' },
+  { id: 'level5', e: '⚡', name: 'Level 5', about: 'Reach level 5.' },
+  { id: 'festive1', e: '🎄', name: 'Festive starter', about: 'Earn 3 stars in the Festive Challenge.' },
+  { id: 'festive2', e: '🔔', name: 'Holiday hands', about: 'Earn 9 stars in the Festive Challenge.' },
+  { id: 'festive3', e: '🌟', name: 'Star of the season', about: 'Earn 15 stars in the Festive Challenge.' },
 ];

@@ -40,8 +40,8 @@ function lessonReady(nl) {
   for (let d = since; d <= today(); d = addDays(d, 1)) mins += minsOn(d);
   return mins >= CONSOLIDATE(nl.u) || daysBetween(since, today()) >= (nl.u <= 3 ? 4 : 6);
 }
-function candidates(d, M) {
-  const r = rng(`plan:${d}`);
+function candidates(d, M, seed) {
+  const r = rng(seed || `plan:${d}`);
   const day = daysBetween(S.created, d);
   const out = [];
   const add = (k, w, min, max, pri, ref, sub) => out.push({ k, w, min, max, pri: pri + (r() - 0.5) * 0.4, ref, sub });
@@ -190,6 +190,8 @@ function checkBadges() {
   const th = typeof studiesDone === 'function' ? studiesDone() : 0;
   if (th >= 5) award('theory5');
   if (th >= 20) award('theory20');
+  if (typeof weekStreak === 'function' && weekStreak().cur >= 5) award('weeks5');
+  if (typeof levelInfo === 'function' && levelInfo().n >= 5) award('level5');
 }
 let lastLogSave = 0;
 function onPracticeTime() { if (Date.now() - lastLogSave > 20000) { lastLogSave = Date.now(); checkBadges(); } }
@@ -224,8 +226,10 @@ VIEWS.today = {
     const left = p.blocks.filter(b => !p.done[b.id]);
     const allDone = p.blocks.length && !left.length;
     const tip = TIPS[daysBetween('2026-01-01', t) % TIPS.length];
+    const L = levelInfo();
     let html = `<section class="hello"><div><p class="eyebrow">${fmtDay(t)}</p><h1>${greeting()}</h1></div>
-      <div class="streak${st.cur ? ' on' : ''}" title="Best: ${st.best} days">${icon('flame')}<b>${st.cur}</b><small>day${st.cur === 1 ? '' : 's'}</small></div></section>
+      <div class="hello-r"><button type="button" class="streak${st.cur ? ' on' : ''}" data-act="streaks" title="Best: ${st.best} days" aria-label="${st.cur} day streak. Your streaks">${icon('flame')}<b>${st.cur}</b><small>day${st.cur === 1 ? '' : 's'}</small></button>
+        <button type="button" class="lvl-chip" data-act="level" aria-label="Level ${L.n}, ${L.xp} XP">${icon('bolt')}<b>Lv ${L.n}</b><i style="--p:${Math.round(L.pct * 100)}%"></i></button></div></section>
       <div class="seg where" role="radiogroup" aria-label="Where are you practising today?">${[['piano', 'piano', 'At the piano'], ['away', 'pencil', 'Away from the piano']].map(([k, ic, l]) => `<button type="button" role="radio" aria-checked="${away === (k === 'away')}" class="${away === (k === 'away') ? 'on' : ''}" data-act="where" data-v="${k}">${icon(ic)}<span>${l}</span></button>`).join('')}</div>`;
     if (!M) {
       html += `<section class="card hero rest"><span class="mascot-rest">${mascot('sleep')}</span><div><h2>Rest day</h2><p>No practice planned today. Rest helps your brain lock in what you’ve learned.</p>
@@ -245,6 +249,7 @@ VIEWS.today = {
           <span class="bk-txt"><b>${esc(tt.t)}</b><small>${esc(tt.s)}</small></span><span class="bk-min">${b.mins} min</span></button></li>`;
       }).join('')}</ol></section>`;
     }
+    html += workoutCard() + festiveCard();
     html += `<section class="card"><div class="row-head"><h3>This week</h3><span class="small muted">${fmtMins(sum(Array.from({ length: 7 }, (_, i) => minsOn(addDays(weekStartOf(t), i)))))} of ${fmtMins(sum(Array.from({ length: 7 }, (_, i) => plannedFor(addDays(weekStartOf(t), i)))))}</span></div>${weekStrip()}</section>`;
     const ns = away && typeof nextStudy === 'function' ? nextStudy() : null;
     if (ns) {
@@ -266,6 +271,9 @@ VIEWS.today = {
       go(`#/session/${i < 0 ? 0 : i}`);
     },
     block(a) { go(`#/session/${a.dataset.i}`); },
+    streaks() { openStreaks(); },
+    level() { openLevel(); },
+    workout(a) { startWorkout(a.dataset.v === 'away'); },
     change() { openMinutesSheet(today()); },
     mins(a) { S.over[today()] = +a.dataset.m; save(); render(); },
     where(a) {

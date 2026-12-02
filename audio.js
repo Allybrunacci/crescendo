@@ -300,3 +300,76 @@ function ctxToPerf(t) {
   if (ts && ts.performanceTime) return ts.performanceTime + (t - ts.contextTime) * 1000;
   return performance.now() + (t - c.currentTime + (c.outputLatency || c.baseLatency || 0)) * 1000;
 }
+
+/* ---------- the backing band's drums ----------
+   Made from filtered noise, which has no pitch, so the microphone can't take a drum for a note. A hit is also
+   logged like a metronome click, so the chord listener skips the moment it sounds. The deeper kick thump (a falling
+   tone) is only added when the microphone isn't listening. */
+function drum(t, kind = 'h', vel = 1) {
+  const c = ac();
+  if (!c) return;
+  if (!AU.noiseL) {
+    const len = Math.floor(c.sampleRate * 0.4), nb = c.createBuffer(1, len, c.sampleRate), ch = nb.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    AU.noiseL = nb;
+  }
+  const quietPitch = typeof IN !== 'undefined' && IN.mic.on;
+  const out = c.createGain();
+  out.connect(AU.met);
+  const src = c.createBufferSource();
+  src.buffer = AU.noiseL;
+  const env = (g, peak, decay) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + decay); };
+  const g = c.createGain();
+  let dur = 0.2;
+  if (kind === 'k') {
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 150; lp.Q.value = 1.2;
+    src.connect(lp); lp.connect(g); env(g, 1.3 * vel, 0.2); dur = 0.22;
+    if (!quietPitch) {
+      const o = c.createOscillator(), og = c.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.1);
+      o.connect(og); og.connect(out); env(og, 0.75 * vel, 0.16);
+      o.start(t); o.stop(t + 0.2);
+    }
+  } else if (kind === 's') {
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.7;
+    src.connect(hp); hp.connect(bp); bp.connect(g); env(g, 0.55 * vel, 0.15); dur = 0.17;
+  } else {
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000;
+    src.connect(hp); hp.connect(g); env(g, 0.2 * vel, 0.045); dur = 0.06;
+  }
+  g.connect(out);
+  src.start(t, Math.random() * 0.15, dur);
+  const at = performance.now() + (t - c.currentTime) * 1000;
+  AU.clicks = AU.clicks.filter(x => x > performance.now() - 1000);
+  AU.clicks.push(at);
+}
+// Where the drums hit in one bar, in crotchet beats from the start of a full bar: [beat, kind, loudness].
+function groovePattern(time) {
+  const q = (a, k, v = 1) => a.map(b => [b, k, v]);
+  const n = time.num, d = time.den;
+  if (time.compound) {
+    const quavers = Array.from({ length: n }, (_, i) => i * 0.5);
+    const beats = Array.from({ length: time.beats }, (_, i) => i * 1.5);
+    return [...q([0], 'k'), ...q(beats.slice(1), 's', 0.8), ...q(quavers, 'h', 0.8)];
+  }
+  if (n === 4 && d === 4) return [...q([0, 2], 'k'), ...q([1, 3], 's'), ...q([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5], 'h')];
+  if (n === 3 && d === 4) return [...q([0], 'k'), ...q([1, 2], 's', 0.55), ...q([0, 1, 2], 'h')];
+  if (n === 2 && d === 4) return [...q([0], 'k'), ...q([1], 's'), ...q([0, 0.5, 1, 1.5], 'h')];
+  const beat = 4 / d, beats = Array.from({ length: n }, (_, i) => i * beat);
+  return [...q([0], 'k'), ...q(beats.slice(1), 's', 0.6), ...q(beats, 'h')];
+}
+// Drum hits for bars of a piece, as scheduler items: { at: crotchet beats from the piece's start, k, v }.
+// A pick-up bar keeps the end of the pattern, so the band lines up with the first full bar.
+function grooveItems(piece, fromBar = 0, toBar = Infinity) {
+  const time = parseTime(piece.time), pat = groovePattern(time), out = [];
+  piece.bars.forEach((bar, b) => {
+    if (b < fromBar || b > toBar) return;
+    const vs = b === 0 && piece.pickup && bar.len < time.barLen - 1e-6 ? bar.start + bar.len - time.barLen : bar.start;
+    for (const [p, k, v] of pat) {
+      const at = vs + p;
+      if (at >= bar.start - 1e-9 && at < bar.start + bar.len - 1e-9) out.push({ at, k, v });
+    }
+  });
+  return out.sort((a, b) => a.at - b.at);
+}

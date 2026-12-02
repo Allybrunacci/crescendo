@@ -173,6 +173,7 @@ function engrave(host, spec) {
     ln.bars.forEach(b => {
       const bar = bars[b], cs = barCols[b];
       bar.x = x;
+      bar.line = li;
       if (!cs.length) { bar.w = bar.natW + (cols.length ? 0 : extra / Math.max(1, emptyBars)); x += bar.w; return; }
       let bx = cs[0].rel;
       cs.forEach(c => { c.x = x + bx; c.w = c.space + (extra * c.ideal) / tot; bx += c.w; });
@@ -447,6 +448,29 @@ function engrave(host, spec) {
     mark(s, i, cls) { const g = evs[`${s}:${i}`]; if (g) g.classList.add(cls); },
     unmark(cls) { svg.querySelectorAll(`.ev.${cls}`).forEach(g => g.classList.remove(cls)); },
     pos: (s, i) => evPos[`${s}:${i}`],
+    // Layout, in the SVG's own units (NSP to a staff space, offX already added), for things drawn over the music.
+    offX,
+    bars: bars.map((b, i) => ({ start: b.start, len: b.len, x: b.x + offX, w: b.w, line: b.line, i })),
+    // The system (line of music) a bar is on: top and bottom of its staves.
+    sysBox(li) { const ln = lines[li]; return { top: ln.staffY[0], bottom: ln.staffY[ns - 1] + 4, y: ln.y, h: ln.h, end: ln.end + offX }; },
+    // Where the music is at beat t: glides between the notes in a bar and on to the next bar on the same line.
+    xAt(t) {
+      const b = barOf(t), bar = bars[b], cs = barCols[b];
+      if (!bar || bar.x === undefined) return null;
+      const nextX = () => {
+        const nb = bars[b + 1];
+        if (nb && nb.line === bar.line) return (barCols[b + 1][0] ? barCols[b + 1][0].x : nb.x) + 0.55;
+        return lines[bar.line].end - 0.4;
+      };
+      if (!cs.length) return { x: bar.x + offX + clamp((t - bar.start) / (bar.len || 1), 0, 1) * bar.w, line: bar.line, bar: b };
+      let j = -1;
+      for (let k = 0; k < cs.length; k++) if (cs[k].t <= t + 1e-9) j = k;
+      if (j < 0) return { x: bar.x + offX, line: bar.line, bar: b };
+      const t0 = cs[j].t, x0 = cs[j].x + 0.55;
+      const t1 = j + 1 < cs.length ? cs[j + 1].t : bar.start + bar.len, x1 = j + 1 < cs.length ? cs[j + 1].x + 0.55 : nextX();
+      const f = t1 > t0 ? clamp((t - t0) / (t1 - t0), 0, 1) : 0;
+      return { x: x0 + (x1 - x0) * f + offX, line: bar.line, bar: b };
+    },
     // Where a beat falls horizontally (for a play-along cursor), in CSS pixels.
     cursor(t) {
       let best = null;

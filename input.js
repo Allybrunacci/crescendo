@@ -22,6 +22,8 @@ function onInput(fn, listen = false) {
   };
 }
 function emitInput(type, m, vel = 0.72, src = 'touch') {
+  // A keyboard with its Transpose setting on sends every note shifted: Settings can correct for it.
+  if ((src === 'midi' || src === 'mic') && typeof S !== 'undefined' && S.prefs.shift) m -= S.prefs.shift;
   if (type === 'on') IN.down.add(m); else IN.down.delete(m);
   const sound = src === 'touch' || src === 'keys' || (src === 'midi' && typeof S !== 'undefined' && S.prefs.midiSound);
   if (sound) { if (type === 'on') noteOn(m, vel); else noteOff(m); }
@@ -186,8 +188,9 @@ function micTick() {
   const gate = Math.max(0.004, MIC.floor * 3) / sens;
   IN.mic.level = Math.min(1, rms * 8);
   const now = performance.now();
-  // Ignore Crescendo's own piano (and the metronome's click pitches) so the phone doesn't hear itself.
-  const self = AU.live.size > 0 || now < AU.selfUntil, clicking = clickSounding(now);
+  // Ignore Crescendo's own piano (and the metronome's click pitches) so the phone doesn't hear itself. With headphones
+  // on, its sound can't reach the microphone, so there's nothing to ignore.
+  const self = !(typeof S !== 'undefined' && S.prefs.phones) && (AU.live.size > 0 || now < AU.selfUntil), clicking = clickSounding(now);
   if (!self && rms > gate && rms > MIC.prev * 1.35 && now - MIC.onsetAt > 110) { MIC.onsetAt = now; MIC.cand = null; chordStart(now); }
   MIC.prev = rms;
   if (self) { MIC.cand = null; MIC.chord = null; }
@@ -242,10 +245,13 @@ function chordFrame(now) {
   chordReport(ch, now, !ch.due.length);
 }
 function chordReport(ch, now, final) {
-  const heard = ch.g.heard();
+  // The same Transpose correction as single notes get (see emitInput).
+  const k = (typeof S !== 'undefined' && S.prefs.shift) || 0;
+  const raw = ch.g.heard();
+  const heard = k ? raw.map(e => ({ ...e, low: e.low - k, m: e.m - k, pc: mod(e.pc - k, 12) })) : raw;
   if (heard.length >= 2) IN.mic.chord = { ms: heard.map(e => e.low).sort((a, b) => a - b), at: now };
   else if (ch.g.frames >= 3) IN.mic.chord = null;
-  chordEmit({ heard, has: pcs => ch.g.has(pcs), onset: ch.onset, final });
+  chordEmit({ heard, has: pcs => ch.g.has(k ? pcs.map(pc => mod(pc + k, 12)) : pcs), onset: ch.onset, final });
   if (final) MIC.chord = null;
 }
 // The sound died away before the last look: report what was heard.

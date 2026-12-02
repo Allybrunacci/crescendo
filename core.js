@@ -1,7 +1,7 @@
 /* Crescendo — core: helpers, saved data, words, rich text, sheets, toasts, router and practice-time tracking */
 'use strict';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const STORE_KEY = 'crescendo:v1';
 
 /* ---------- helpers ---------- */
@@ -56,7 +56,7 @@ const weekStartOf = k => addDays(k, -((dowOf(k) - 1 + 7) % 7));
 function freshState() {
   return {
     v: 1, created: today(), onboarded: false, name: '',
-    prefs: { terms: 'au', labels: 'auto', fingers: true, size: 1, vol: 0.8, metVol: 0.6, midiSound: false, input: 'touch', latency: 0, fx: true, micSens: 1, remind: '18:30', instrument: 'digital', sightNames: 'tap' },
+    prefs: { terms: 'au', labels: 'auto', fingers: true, size: 1, vol: 0.8, metVol: 0.6, midiSound: false, input: 'touch', latency: 0, fx: true, micSens: 1, remind: '18:30', instrument: 'digital', sightNames: 'tap', hints: 'auto', backing: 'band', phones: false, shift: 0 },
     week: [20, 15, 15, 15, 15, 15, 20],
     over: {},
     lessons: {},
@@ -67,9 +67,11 @@ function freshState() {
     plans: {},
     badges: {},
     away: {}, awayWeek: [false, false, false, false, false, false, false], aplans: {}, theory: {},
+    xp: 0, workouts: {}, chal: {},
     savedAt: 0,
   };
 }
+const TEACH_ID = /^(s\d{1,2}:(listen|R|L|RL|time)|all:(75|100))$/;
 function migrate(d) {
   const s = freshState();
   if (!d || typeof d !== 'object') return s;
@@ -91,14 +93,25 @@ function migrate(d) {
   s.prefs.remind = /^\d\d:\d\d$/.test(p.remind) ? p.remind : '18:30';
   s.prefs.instrument = ['acoustic', 'digital', 'none'].includes(p.instrument) ? p.instrument : 'digital';
   s.prefs.sightNames = ['off', 'tap', 'all'].includes(p.sightNames) ? p.sightNames : 'tap';
+  // 1.3: key hints, what plays along in time, headphones (so the band can play while the microphone listens) and a
+  // correction for a keyboard whose Transpose setting is on.
+  s.prefs.hints = ['auto', 'stuck', 'always'].includes(p.hints) ? p.hints : 'auto';
+  s.prefs.backing = ['band', 'click', 'off'].includes(p.backing) ? p.backing : 'band';
+  s.prefs.phones = !!p.phones;
+  s.prefs.shift = clamp(Math.round(+p.shift || 0), -11, 11);
   if (Array.isArray(d.week) && d.week.length === 7) s.week = d.week.map(n => clamp(Math.round(+n || 0), 0, 180));
   const obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
   for (const [k, v] of Object.entries(obj(d.over))) if (isKey(k)) s.over[k] = clamp(Math.round(+v || 0), 0, 180);
   for (const [k, v] of Object.entries(obj(d.lessons))) if (v && typeof v === 'object') s.lessons[k] = { done: isKey(v.done) ? v.done : '', at: Math.max(0, +v.at || 0) };
-  for (const [k, v] of Object.entries(obj(d.songs))) if (v && typeof v === 'object') s.songs[k] = { stars: clamp(+v.stars || 0, 0, 3), best: clamp(+v.best || 0, 0, 150), plays: +v.plays || 0, last: isKey(v.last) ? v.last : '', mins: +v.mins || 0 };
+  for (const [k, v] of Object.entries(obj(d.songs))) if (v && typeof v === 'object') {
+    const teach = { done: {} };
+    for (const [sid, pct] of Object.entries(obj(v.teach && v.teach.done))) if (TEACH_ID.test(sid)) teach.done[sid] = clamp(Math.round(+pct || 0), 0, 100);
+    s.songs[k] = { stars: clamp(+v.stars || 0, 0, 3), best: clamp(+v.best || 0, 0, 150), plays: +v.plays || 0, last: isKey(v.last) ? v.last : '', mins: +v.mins || 0,
+      fav: !!v.fav, teach, chords: clamp(Math.round(+v.chords || 0), 0, 100), rush: clamp(Math.round(+v.rush || 0), 0, 200), xpDay: isKey(v.xpDay) ? v.xpDay : '' };
+  }
   for (const [k, v] of Object.entries(obj(d.skills))) if (v && typeof v === 'object') s.skills[k] = { lvl: clamp(+v.lvl || 0, 0, 6), due: isKey(v.due) ? v.due : today(), n: +v.n || 0, last: isKey(v.last) ? v.last : '', since: isKey(v.since) ? v.since : '' };
   for (const [k, v] of Object.entries(obj(d.stats))) if (Array.isArray(v) && v.length === 3) s.stats[k] = v.map(n => +n || 0);
-  for (const [k, v] of Object.entries(obj(d.log))) if (isKey(k) && v && typeof v === 'object') s.log[k] = { mins: Math.max(0, +v.mins || 0), parts: obj(v.parts), sessions: +v.sessions || 0, feel: +v.feel || 0, note: String(v.note || '').slice(0, 500) };
+  for (const [k, v] of Object.entries(obj(d.log))) if (isKey(k) && v && typeof v === 'object') s.log[k] = { mins: Math.max(0, +v.mins || 0), parts: obj(v.parts), sessions: +v.sessions || 0, feel: +v.feel || 0, note: String(v.note || '').slice(0, 500), xp: clamp(Math.round(+v.xp || 0), 0, 7) };
   for (const [k, v] of Object.entries(obj(d.plans))) if (isKey(k) && v && Array.isArray(v.blocks)) s.plans[k] = v;
   for (const [k, v] of Object.entries(obj(d.badges))) if (isKey(v)) s.badges[k] = v;
   // Away from the piano (1.1): days you're away, your usual away days, away plans and theory studies.
@@ -106,6 +119,15 @@ function migrate(d) {
   if (Array.isArray(d.awayWeek) && d.awayWeek.length === 7) s.awayWeek = d.awayWeek.map(Boolean);
   for (const [k, v] of Object.entries(obj(d.aplans))) if (isKey(k) && v && Array.isArray(v.blocks)) s.aplans[k] = v;
   for (const [k, v] of Object.entries(obj(d.theory))) if (/^th-[a-z0-9-]+$/.test(k) && v && typeof v === 'object') s.theory[k] = { done: isKey(v.done) ? v.done : '', at: Math.max(0, Math.round(+v.at || 0)), n: Math.max(0, Math.round(+v.n || 0)), lvl: clamp(Math.round(+v.lvl || 0), 0, 6), due: isKey(v.due) ? v.due : '' };
+  // 1.3: 5-minute workouts, the Festive Challenge's stars, and XP (worked out from what you'd already done, the
+  // first time this version opens).
+  for (const [k, v] of Object.entries(obj(d.workouts))) if (isKey(k) && v && Array.isArray(v.blocks)) s.workouts[k] = v;
+  for (const [y, v] of Object.entries(obj(d.chal))) if (/^\d{4}$/.test(y) && v && typeof v === 'object') {
+    const stars = {};
+    for (const [id, n] of Object.entries(obj(v.stars))) if (/^[a-z0-9-]{1,40}$/.test(id)) stars[id] = clamp(Math.round(+n || 0), 0, 3);
+    s.chal[y] = { stars, cert: isKey(v.cert) ? v.cert : '' };
+  }
+  s.xp = typeof d.xp === 'number' && isFinite(d.xp) && d.xp >= 0 ? Math.round(d.xp) : typeof initialXp === 'function' ? initialXp(s) : 0;
   s.savedAt = +d.savedAt || 0;
   return s;
 }
@@ -126,6 +148,7 @@ function save() {
   const cut = addDays(today(), -60);
   for (const k of Object.keys(S.plans)) if (k < cut) delete S.plans[k];
   for (const k of Object.keys(S.aplans)) if (k < cut) delete S.aplans[k];
+  for (const k of Object.keys(S.workouts)) if (k < cut) delete S.workouts[k];
   for (const k of Object.keys(S.away)) if (k < cut) delete S.away[k];
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); SAVE_OK = true; } catch (e) {
     SAVE_OK = false;

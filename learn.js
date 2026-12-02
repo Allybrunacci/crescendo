@@ -94,6 +94,7 @@ function runLesson(host, id, opts = {}) {
     if (cleanup) { cleanup(); cleanup = null; }
     const first = !lessonDone(id);
     S.lessons[id] = { done: S.lessons[id] && S.lessons[id].done ? S.lessons[id].done : today(), at: 0 };
+    if (first) gainXp(XP_RULES.lesson);
     (l.skills || []).forEach(unlockSkill);
     (l.songs || []).forEach(s => { if (!S.songs[s]) S.songs[s] = { stars: 0, best: 0, plays: 0, last: '', mins: 0 }; });
     checkBadges();
@@ -201,21 +202,31 @@ function renderCard(el, c, l, onAnswered) {
   return null;
 }
 
-// Song progress: plays, best tempo and stars (from a play-along score or your own rating).
+// Song progress: plays, best speed, stars (from a scored play of the whole song, or your own rating when nothing could
+// be heard) and your best in Chords mode. Practising a few bars leaves the song's record as it was.
 function recordSong(id, r) {
   const s = S.songs[id] || (S.songs[id] = { stars: 0, best: 0, plays: 0, last: '', mins: 0 });
+  const song = SONG_BY_ID[id];
+  if (!song || !r || r.part) return { stars: 0, gained: 0 };
   s.plays++;
   s.last = today();
-  const song = SONG_BY_ID[id];
-  if (r && r.tempo && song) s.best = Math.max(s.best, Math.round((r.tempo / song.tempo) * 100));
-  if (r && typeof r.acc === 'number') {
-    const both = !song.lh || r.hands === 'RL';
-    const pct = r.tempo / song.tempo;
-    const stars = r.acc >= 0.95 && both && pct >= 0.95 ? 3 : r.acc >= 0.85 && (both || pct >= 0.9) ? 2 : r.acc >= 0.6 ? 1 : 0;
-    s.stars = Math.max(s.stars, stars);
+  const scored = typeof r.acc === 'number';
+  if (r.chords) {
+    if (scored) s.chords = Math.max(s.chords || 0, Math.round(r.acc * 100));
+    if (typeof onSongPlayed === 'function') onSongPlayed(id, r, 0);
+    save();
+    return { stars: 0, gained: 0 };
+  }
+  // Best speed counts plays in time that were at least one-star good.
+  if (r.mode === 'time' && r.tempo && (!scored || r.acc >= 0.6)) s.best = Math.max(s.best, Math.round((r.tempo / song.tempo) * 100));
+  const before = s.stars;
+  if (scored) {
+    s.stars = Math.max(s.stars, starsFor(r, !!song.lh));
     if (r.acc >= 0.999) award('perfect');
   }
   award('song1');
+  if (typeof onSongPlayed === 'function') onSongPlayed(id, r, s.stars - before);
   checkBadges();
   save();
+  return { stars: s.stars, gained: s.stars - before };
 }

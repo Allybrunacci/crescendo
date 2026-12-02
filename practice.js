@@ -201,7 +201,7 @@ const TOOL_RUN = {
       host.innerHTML = `<div class="chips scroll">${PROGRESSIONS.map(p => `<button type="button" class="chip${p.id === id ? ' on' : ''}" data-p="${p.id}">${esc(p.nick)}</button>`).join('')}</div>
         <div class="chips scroll">${keys.map(x => `<button type="button" class="chip${x === key ? ' on' : ''}" data-k="${x}">${pretty(x)}</button>`).join('')}</div>
         <div class="card"><h2>${esc(prog.nick)}</h2><p class="muted">${esc(prog.romans.map(prettyRoman).join(' – '))} in ${keyName(k)}: <b>${progressionChords(prog, k).map(pretty).join(' – ')}</b></p><p class="small">${esc(prog.about)}</p><div class="player-host"></div></div>`;
-      pl = createPlayer($('.player-host', host), progPiece(id, k, 'pulse'), { tempo: 76, level: 5, labels: false, compact: true });
+      pl = createPlayer($('.player-host', host), progPiece(id, k, 'pulse'), { tempo: 76, level: 5, labels: false, compact: true, chords: false });
     };
     host.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.p) { id = b.dataset.p; make(); } if (b.dataset.k) { key = b.dataset.k; make(); } });
     make();

@@ -80,7 +80,9 @@ function openSettings() {
         <div class="mic-meter"><i style="width:0%"></i></div><p class="small mic-heard">${mic === 'on' ? 'Listening… play a note or a chord.' : mic === 'denied' ? 'Microphone access was blocked. Allow it in your browser settings.' : 'Tap Start to test it with a note or a chord.'}</p>
         <div class="btn-row"><button type="button" class="btn sm" data-act="mic">${icon('mic')} ${IN.mic.on ? 'Stop listening' : 'Start listening'}</button></div>
         <div class="switch-row"><span><b>Sensitivity</b><small>Raise it if quiet notes are missed</small></span>${stepper('sens', `${Math.round(S.prefs.micSens * 100)}%`, 'Microphone sensitivity')}</div>` : ''}
-      ${S.prefs.input === 'touch' ? '<p class="small">Tap the keys on screen. On a computer you can also use the keyboard: A–K for white notes, W E T Y U for black notes, Z/X to change octave.</p>' : ''}`;
+      ${S.prefs.input === 'touch' ? '<p class="small">Tap the keys on screen. On a computer you can also use the keyboard: A–K for white notes, W E T Y U for black notes, Z/X to change octave.</p>' : ''}
+      ${S.prefs.input !== 'touch' ? `<div class="switch-row"><span><b>Check your keyboard</b><small>${S.prefs.shift ? `Correcting every note by ${S.prefs.shift > 0 ? '−' : '+'}${Math.abs(S.prefs.shift)} semitone${Math.abs(S.prefs.shift) === 1 ? '' : 's'}` : 'Wrong notes heard every time? A Transpose setting may be on'}</small></span>
+        ${S.prefs.shift ? '<button type="button" class="btn sm ghost" data-act="unshift">Stop correcting</button>' : '<button type="button" class="btn sm" data-act="keycheck">Check</button>'}</div>` : ''}`;
   };
   const tpl = () => `${sheetHead('Settings', `Crescendo ${APP_VERSION}`)}
     <div class="set-group"><h3>You</h3><div class="card pad"><label class="field"><span>Your name</span><input class="input" name="name" maxlength="40" value="${esc(S.name)}" placeholder="For a friendly hello" autocomplete="given-name"></label></div></div>
@@ -93,8 +95,14 @@ function openSettings() {
     <div class="set-group"><h3>Sound</h3><div class="card pad">
       <div class="switch-row"><span><b>Can you hear it?</b><small>${IOS ? 'No sound? Turn it up with the side buttons. Crescendo should play even in Silent mode; if it stays quiet, turn Silent mode off.' : 'No sound? Check your phone’s volume.'}</small></span><button type="button" class="btn sm" data-act="testSound">${icon('play')} Test</button></div>
       <label class="field"><span>Piano volume</span><input type="range" name="vol" min="0" max="1" step="0.05" value="${S.prefs.vol}"></label>
-      <label class="field"><span>Metronome volume</span><input type="range" name="metVol" min="0" max="1" step="0.05" value="${S.prefs.metVol}"></label>
+      <label class="field"><span>Metronome and drums volume</span><input type="range" name="metVol" min="0" max="1" step="0.05" value="${S.prefs.metVol}"></label>
+      ${switchRow('phones', 'I’m using headphones', 'Lets the band play the other hand while the microphone listens. Leave it off if Crescendo plays through the speaker.', S.prefs.phones)}
       <div class="switch-row"><span><b>Tap timing</b><small>${S.prefs.latency ? `Adjusted by ${S.prefs.latency} ms` : 'Calibrate if rhythm scores seem off'}</small></span><button type="button" class="btn sm" data-act="calib">Calibrate</button></div></div></div>
+    <div class="set-group"><h3>Playing songs</h3><div class="card pad">
+      <div class="field"><span>Key hints in Play along</span><div class="seg sm">${[['auto', 'While learning'], ['stuck', 'When stuck'], ['always', 'Always']].map(([k, l]) => `<button type="button" class="${S.prefs.hints === k ? 'on' : ''}" data-act="hints" data-v="${k}">${l}</button>`).join('')}</div>
+        <small class="muted">“When stuck” lights up the key after 3 seconds or a wrong note, so you read the music first. “While learning” shows them on the very first songs.</small></div>
+      <div class="field"><span>Playing in time, with</span><div class="seg sm">${[['band', 'The band'], ['click', 'Clicks'], ['off', 'Silence']].map(([k, l]) => `<button type="button" class="${S.prefs.backing === k ? 'on' : ''}" data-act="backing" data-v="${k}">${l}</button>`).join('')}</div>
+        <small class="muted">The band is drums plus the hand you aren’t playing (drums only while the microphone listens through the speaker).</small></div></div></div>
     <div class="set-group"><h3>Reading music</h3><div class="card pad">
       <div class="field"><span>Note-length names</span><div class="seg sm">${[['au', 'Crotchet, quaver (AU/UK)'], ['us', 'Quarter, eighth (US)']].map(([k, l]) => `<button type="button" class="${S.prefs.terms === k ? 'on' : ''}" data-act="terms" data-v="${k}">${l}</button>`).join('')}</div></div>
       <div class="field"><span>Letter names under notes</span><div class="seg sm">${[['auto', 'While learning'], ['always', 'Always'], ['never', 'Never']].map(([k, l]) => `<button type="button" class="${S.prefs.labels === k ? 'on' : ''}" data-act="labels" data-v="${k}">${l}</button>`).join('')}</div></div>
@@ -121,7 +129,7 @@ function openSettings() {
         m.style.width = `${Math.round(IN.mic.level * 100)}%`;
         if (!IN.mic.on || !h) return;
         const { ms, mic } = playingNow(), ch = identifyChord(ms);
-        h.textContent = mic && ms.length > 1 ? `I hear: ${ms.map(x => playingName(x, true)).join(' ')}${ch.length ? ` · ${chordName(ch[0].replace(/\/.*/, ''))}` : ''}` : IN.mic.heard !== null ? `I hear: ${noteFull(spell(IN.mic.heard))}` : 'Listening… play a note or a chord.';
+        h.textContent = mic && ms.length > 1 ? `I hear: ${ms.map(x => playingName(x, true)).join(' ')}${ch.length ? ` · ${chordName(ch[0].replace(/\/.*/, ''))}` : ''}` : IN.mic.heard !== null ? `I hear: ${noteFull(spell(IN.mic.heard - (S.prefs.shift || 0)))}` : 'Listening… play a note or a chord.';
       }, 80);
     },
     onClose: () => { clearInterval(micTimer); if (unChord) unChord(); if (MIC.manual) { MIC.manual = false; if (!IN.ears) micStop(); } save(); render(); },
@@ -141,6 +149,10 @@ function openSettings() {
       },
       terms(a, e, s) { S.prefs.terms = a.dataset.v; save(); s.set(tpl()); },
       labels(a, e, s) { S.prefs.labels = a.dataset.v; save(); s.set(tpl()); },
+      hints(a, e, s) { S.prefs.hints = a.dataset.v; save(); s.set(tpl()); },
+      backing(a, e, s) { S.prefs.backing = a.dataset.v; save(); s.set(tpl()); },
+      keycheck(a, e, s) { s.close(); setTimeout(openKeyCheck, 260); },
+      unshift(a, e, s) { S.prefs.shift = 0; save(); s.set(tpl()); toast('Crescendo hears your keyboard as it is again'); },
       calib(a, e, s) { s.close(); openCalibration(); },
       ics() { reminderIcs(); },
       export() { exportData(); },
@@ -164,6 +176,44 @@ function openSettings() {
     },
   });
   return sh;
+}
+// Checks whether the keyboard sends the notes you press: play C, D and E. If every note comes out shifted by the same
+// amount, the keyboard's Transpose setting is probably on, and Crescendo can correct for it.
+function openKeyCheck() {
+  const want = [60, 62, 64], heard = [];
+  let un = null, result = '';
+  const name = m => noteLabel(spellCommon(m));
+  const tpl = () => `${sheetHead('Check your keyboard')}<p class="lead">Play <b>C, D and E</b>, the white keys around Middle C, one at a time.</p>
+    <div class="kc-notes">${want.map((m, i) => `<span class="${heard[i] !== undefined ? (mod(heard[i] - m, 12) ? 'off' : 'got') : ''}"><small>You play</small><b>${name(m)}</b><small>${heard[i] !== undefined ? `I hear ${name(heard[i])}` : '…'}</small></span>`).join('')}</div>
+    <div class="kc-res">${result}</div>`;
+  const sh = openSheet(tpl(), {
+    label: 'Check your keyboard',
+    onClose: () => { if (un) un(); },
+    act: {
+      again(a, e, s) { heard.length = 0; result = ''; s.set(tpl()); },
+      fix(a, e, s) { S.prefs.shift = +a.dataset.k; save(); s.close(); toast(`${icon('check')} Crescendo will correct every note by ${S.prefs.shift > 0 ? '−' : '+'}${Math.abs(S.prefs.shift)}`); },
+    },
+  });
+  const judge = () => {
+    const ks = heard.map((m, i) => mod(m - want[i], 12));
+    if (ks.some(k => k !== ks[0])) { result = `<p class="small">Those didn’t line up, so it may have been other keys. Play C, D and E slowly, one at a time.</p><div class="btn-row"><button type="button" class="btn" data-act="again">Try again</button></div>`; return; }
+    const k = ks[0] > 6 ? ks[0] - 12 : ks[0];
+    if (!k) {
+      result = `<p class="small ok-t">${icon('check')} All good: Crescendo hears exactly the keys you press.${S.prefs.shift ? ' The correction is no longer needed, so it’s off.' : ''}</p>`;
+      if (S.prefs.shift) { S.prefs.shift = 0; save(); }
+      return;
+    }
+    const n = Math.abs(k);
+    result = `<p class="small">Every note comes out <b>${n} semitone${n === 1 ? '' : 's'} ${k > 0 ? 'higher' : 'lower'}</b> than the key you press. Your keyboard’s <b>Transpose</b> setting is probably on: look for a Transpose button or menu and set it back to 0. Or let Crescendo correct it.</p>
+      <div class="btn-row"><button type="button" class="btn ghost" data-act="again">Check again</button><button type="button" class="btn primary" data-act="fix" data-k="${k}">Correct it in Crescendo</button></div>`;
+  };
+  // The raw note, before any correction already set.
+  un = onInput(ev => {
+    if (ev.type !== 'on' || heard.length >= 3 || !sh.el.isConnected) return;
+    heard.push(ev.src === 'midi' || ev.src === 'mic' ? ev.m + S.prefs.shift : ev.m);
+    if (heard.length === 3) judge();
+    sh.set(tpl());
+  }, true);
 }
 // Tap along with 12 clicks; the average offset becomes the timing adjustment.
 function openCalibration() {
